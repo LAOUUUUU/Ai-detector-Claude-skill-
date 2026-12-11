@@ -1,88 +1,53 @@
-# AI Detector v4
+# AI Detector v6
 
-![Version](https://img.shields.io/badge/version-4.0-blue?style=flat-square)
-![Claude](https://img.shields.io/badge/Claude-Opus_4.6+-blueviolet?style=flat-square&logo=anthropic)
+![Version](https://img.shields.io/badge/version-6.0-blue?style=flat-square)
+![Claude](https://img.shields.io/badge/Claude-Opus_5.5+-blueviolet?style=flat-square&logo=anthropic)
 ![Skill](https://img.shields.io/badge/type-Claude_Skill-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
-![Layers](https://img.shields.io/badge/analysis_layers-6-red?style=flat-square)
-![AI Patterns](https://img.shields.io/badge/patterns_tracked-120+-yellow?style=flat-square)
+![Layers](https://img.shields.io/badge/analysis_layers-7-red?style=flat-square)
+![AI Patterns](https://img.shields.io/badge/patterns_tracked-150+-yellow?style=flat-square)
 ![Language](https://img.shields.io/badge/language-English-lightgrey?style=flat-square)
 ![GitHub stars](https://img.shields.io/github/stars/LAOUUUUU/Ai-detector-Claude-skill-?style=flat-square)
 ![GitHub forks](https://img.shields.io/github/forks/LAOUUUUU/Ai-detector-Claude-skill-?style=flat-square)
 ![Visitors](https://api.visitorbadge.io/api/visitors?path=https%3A%2F%2Fgithub.com%2FLAOUUUUU%2FAi-detector-Claude-skill-&countColor=%23263759&style=flat-square)
+![Tests](https://img.shields.io/badge/tests-pytest-brightgreen?style=flat-square)
 
-A Claude skill that analyzes text for signs of AI-generated writing and produces a detailed detection report with scoring.
+A Claude skill that scores text for signs of AI writing, guesses which lab's model it most resembles, and checks for hidden characters and watermark traces. It reports a calibrated probability with a confidence band. **Detection only:** it never rewrites text or explains how to beat a detector.
 
-Unlike basic AI detectors that just scan for word lists, this skill uses Claude's own capabilities as a language model to estimate how predictable the text is, check for voice consistency, and score each paragraph independently — similar to how tools like Turnitin work, but without needing a separate classifier model.
+## What's New in v6 (December 2026)
 
-## What's New in v4
+- **Watermark & Provenance Check.** A bundled script, [`ai-detector/scripts/scan_text.py`](ai-detector/scripts/scan_text.py), finds zero-width characters, narrow no-break spaces, Unicode tag characters and variation-selector payloads (and decodes any hidden message), homoglyph letters, AI `utm_source` tags, raw ChatGPT citation tokens (`oaicite`, `turn0search`) and assistant boilerplate.
+- **Honest about provider watermarks.** Google (SynthID Text), Anthropic (Claude watermark, Aug 2026) and OpenAI (textGrain, EU from Oct 2026) hide keyed watermarks in word choice. Only the provider can check those, so the skill says "not checkable" instead of guessing. See [`docs/decisions/0001-watermark-scope.md`](docs/decisions/0001-watermark-scope.md).
+- **Per-lab fingerprints for current models.** OpenAI (GPT-5.x/6), Anthropic (Opus 5/5.5, Fable), Google (Gemini 3/4, Gemma), Meta (Llama, Muse), DeepSeek, Claude-distilled open models (Kimi, GLM, MiniMax), plus an honest "no reliable tells yet" for Qwen, Mistral and Grok. Each signal is dated and sourced. Attribution is to a lab, not an exact model.
+- **Em-dash demoted.** GPT-6 Astra and Claude Opus 5.5 nearly stopped using them in 2026, so an em-dash count now barely moves the score and zero em-dashes proves nothing.
+- **New 2026 tells.** "This matters" / "why X matters" framing, stated morals, fewer commas, semicolons and parentheses than humans, long "and"-chained sentences, no quoted experts, unverifiable named sources.
+- **Fiction tells** from StoryScope: stated theme, tidy linear plot, emotion through bodily sensation.
+- **Restored v4 features** that v5 had dropped: Humanized-AI Residue, trailing thoughts as a human signal, the student perfection penalty, the student-weighted persona panel and the translated-text guard.
+- **Tests and docs.** `pytest` suite for the scanner and the skill file; research notes in [`docs/research-2026-12.md`](docs/research-2026-12.md).
 
-v4 sharpens detection on the two cases v3 was weakest at: **student impersonation** (adult-polished text passed off as a student's) and **humanized AI** (AI text run through a humanizer to beat detectors).
-
-- **Perfection-bias detection** — In student/casual context, formal + flawless + voiceless + zero contractions is now a flag, not a free pass. Real students writing formally keep their voice; robots don't.
-- **Contraction-absence flag** — Zero contractions anywhere in a casual or claimed-student piece is suspicious on its own (unless the assignment banned them).
-- **Trailing-thoughts signal** — Sentences that trail off or restart ("So...", "Right now they're just... stuck.") are recognized as a strong *human* indicator and pull scores down.
-- **Humanized-AI residue layer** — Catches AI that was de-formalized: suspiciously complete topic coverage, even information density, "inserted" casual markers, parallel structure that survived a vocabulary swap, and uniform find-replace contractions. Requires 3+ corroborating signals before it adds weight.
-- **Punctuation & formatting fingerprints** — Em-dash density (one of the strongest current ChatGPT tells), curly quotes, inline arrows, and bold-label-colon lists. Scored on density, never on a single occurrence, and discounted in Markdown/technical contexts.
-- **Reweighted persona panel** — For student work, the High School English Teacher persona now carries 40% (the rest 20% each); teachers catch impersonation best. Standard text keeps all four equal.
-- **Refreshed vocabulary & model fingerprints** — Added current-era tells ("boasts", "it's worth noting", "dive into", "game-changer", "look no further", etc.) and updated ChatGPT / Claude / Gemini fingerprints for the GPT-4o/5, Claude 4.x, and Gemini 2.x era.
-- **Confidence band + length-graduated confidence** — Scores now report a ± band, and detection confidence scales with text length (unreliable < 100 words, reduced 100–299, normal 300+).
-- **More false-positive guards** — Added explicit handling for translated text and domain/technical writing on top of the existing ESL, neurodivergent, naturally-formal, and instructed-writing adjustments.
-
-The full skill source is in [`ai-detector/SKILL.md`](ai-detector/SKILL.md); the installable package is [`ai-detector.skill`](ai-detector.skill).
+Full history in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## How It Works
 
-The skill runs text through six analysis layers, each weighted and combined into a final score.
+1. **Pre-scan** (`scan_text.py`): exact counts for hidden characters, provenance residue, sentence-length spread, opening diversity, function-word ratio, punctuation rates and per-lab phrase hits.
+2. **Watermark & Provenance Check:** reports what the pre-scan found and what can't be checked.
+3. **Seven weighted layers:**
 
-### Layer 1 — Sliding Window (25%)
+| Layer | Weight | What it looks at |
+|---|---|---|
+| Discourse Uniformity | 20% | Paragraph-shape sameness, topic-sentence regularity, restated points, signposting, stated significance, "look ahead" endings |
+| Sliding Window + Change-Point | 18% | Per-paragraph predictability; jumps that mark human/AI boundaries |
+| Stylometric Predictability | 20% | Burstiness, opening diversity, function words, punctuation profile, default phrasing |
+| Voice Consistency | 10% | Formality, contractions, vocabulary tier, pronoun shifts |
+| Pattern Detection | 8% | Vocabulary tiers, structural flags, formatting fingerprints, humanized-AI residue, fiction tells, citations, lab fingerprints |
+| Persona Panel | 15% | Professor, English teacher (40% for student work), hiring manager, journalist |
+| Holistic | 9% | Angle, specifics, surprise, information density |
 
-Every paragraph gets scored independently. For each one, Claude asks itself: "If I were given the first sentence as a prompt, how closely does the rest match what I would generate?" Paragraphs get labeled by AI likelihood (Low/Mid/High/Very High) so you can see exactly which sections look human and which don't. v4 adds trailing thoughts and self-interrupted sentences as a strong human signal.
-
-This is the closest thing to Turnitin's per-sentence highlighting you can get without a trained classifier.
-
-### Layer 2 — Voice Consistency (15%)
-
-Tracks formality level, contraction usage, vocabulary complexity, and pronoun shifts across the entire document. This is what catches the most common real-world pattern: AI-generated text with a few human paragraphs edited in (or vice versa). v4 adds an explicit flag for *complete* contraction absence in casual or student work.
-
-If someone writes six paragraphs of formal, contraction-free prose and then drops a casual opinion paragraph at the end with "I think" and "honestly", this layer catches that mismatch.
-
-### Layer 3 — Predictability Estimation (20%)
-
-The closest approximation to perplexity scoring possible without token-level log probabilities. Claude evaluates each sentence and asks whether it would have written the same thing given the context. Also measures burstiness (sentence length variance), sentence opening diversity, and default phrasing density. v4 flags the specific gap where rhythm looks human but the content of every sentence is still fully predictable — a sign the surface was edited but the substance was generated.
-
-### Layer 4 — Pattern Detection (10%)
-
-Traditional heuristic scanning for known AI writing patterns. Three tiers of AI vocabulary (from dead giveaways like "delve" and "tapestry" down to mild signals like "significant" and "notably"), structural patterns (rule of three, uniform paragraph length, summary conclusions, perfection penalty), semantic repetition, information density, source/citation fingerprints, and — new in v4 — punctuation/formatting fingerprints and a humanized-AI residue block.
-
-Also includes model fingerprinting — identifies whether text likely came from ChatGPT, Claude, or Gemini based on each model's specific habits (citation format, vocabulary preferences, punctuation, structural tendencies).
-
-### Layer 5 — Holistic Assessment (10%)
-
-A gut-check pass where Claude steps back and evaluates: Does this text have an actual angle? Are there specific details that couldn't be predicted from the topic alone? Could I reconstruct this entire text from just the title? Does it feel like someone had something to say, or like someone was assigned to write about a topic — or like AI that was lightly de-formalized?
-
-### Layer 6 — Persona Panel (20%)
-
-The text gets evaluated by four simulated expert perspectives, each catching different things:
-
-| Persona | Focus |
-|---------|-------|
-| **Harvard Professor** | Depth of understanding, argument structure, citation quality |
-| **High School English Teacher** | Age-appropriate voice, student writing patterns, authenticity |
-| **Hiring Manager** | Genuine intent vs template-filling, specificity of claims |
-| **Investigative Journalist** | Source quality, factual claims, narrative originality |
-
-Each persona scores independently. When they disagree significantly, it usually means the text is a mashup of human and AI writing. For student work, the English Teacher persona is weighted at 40% (the rest 20% each), since teachers are best at spotting adult-sounding impersonation.
-
-## Scoring
-
-```
-Final = (Sliding Window × 0.25) + (Voice Consistency × 0.15) + (Predictability × 0.20)
-      + (Pattern Detection × 0.10) + (Holistic × 0.10) + (Persona Panel × 0.20)
-```
+4. **Tampering modifier** (up to +15%) for hidden payloads, zero-width characters and homoglyphs.
+5. **Content-type routing and a confidence band**, with an abstain rule when the band crosses 50%.
 
 | Range | Label |
-|-------|-------|
+|---|---|
 | 0-15% | Likely human-written |
 | 16-30% | Mostly human, minor flags |
 | 31-50% | Uncertain, mixed signals |
@@ -90,73 +55,48 @@ Final = (Sliding Window × 0.25) + (Voice Consistency × 0.15) + (Predictability
 | 71-85% | Strong AI indicators |
 | 86-100% | Almost certainly AI-generated |
 
-Scores are reported with a ± confidence band that widens for shorter text. They are pattern-match percentages, not probabilities. The skill never claims certainty — it frames results as likelihood based on detected patterns.
+## Running the scanner yourself
 
-## Output
+```bash
+python3 ai-detector/scripts/scan_text.py essay.txt          # readable report
+python3 ai-detector/scripts/scan_text.py essay.txt --json   # JSON
+```
 
-The full report includes:
-
-- Layer-by-layer score breakdown with explanations (Score = how strongly AI was detected, Weight = how much the layer matters, Contribution = actual points added to final score)
-- Paragraph-by-paragraph breakdown with AI likelihood labels (Low/Mid/High/Very High) showing which sections flagged and why
-- Voice consistency analysis (formality range, contraction usage, vocabulary drift, pronoun shifts)
-- Persona panel table with each expert's score and reasoning, noting the weighting used
-- Top 3-5 strongest signals with exact quotes from the text
-- Source analysis (when citations are present)
-- Plain-English verdict with model identification and a humanized-AI note if applicable
-
-A **quick mode** is also available for fast yes/no checks — just the score, the strongest signal, and a model ID if relevant.
+Standard library only. Details in [`docs/modules/scan_text.md`](docs/modules/scan_text.md).
 
 ## False Positive Handling
 
-The skill includes explicit adjustments for groups that commonly trigger false positives:
-
-- **ESL writers** — May use formal vocabulary from textbook English, avoid contractions, and stick to safe sentence structures. Vocabulary and contraction flags get discounted.
-- **Neurodivergent writers** — May prefer systematic structure and consistent formatting. Uniform paragraph length alone isn't treated as a flag without supporting signals.
-- **Naturally formal writers** — Consistently high formality is less suspicious than inconsistent formality. Legal, medical, and academic professionals often carry their professional voice everywhere.
-- **Domain / technical writing** — Documentation and READMEs use headers, bullets, and bold-label-colon items natively, so the formatting fingerprints get discounted; necessary term reuse isn't read as semantic repetition.
-- **Translated text** — Translation artifacts (literal phrasing, flat rhythm) can mimic AI, so predictability and burstiness flags get discounted.
-- **Constrained assignments (the perfection paradox)** — Students told "don't use first person" or "write formally" produce more AI-like text, so structural flags matching the constraint get discounted. But an assignment explains formality, not *perfection* — real student work is formal **and** still has a human fingerprint.
-
-All adjustments are noted in the verdict.
-
-## What It Catches
-
-- AI vocabulary across three tiers (27 dead giveaways, 41 strong signals, 28 mild signals)
-- 14 structural patterns (from superficial -ing phrases to perfect document symmetry and the student-context perfection penalty)
-- Punctuation and formatting fingerprints (em-dash density, curly quotes, inline arrows, bold-label-colon lists)
-- Humanized-AI residue (even coverage, inserted casual markers, surviving structure, find-replace contractions)
-- Semantic repetition (same idea restated across multiple paragraphs)
-- Low information density (lots of words, barely any actual content)
-- ChatGPT citation fingerprints (utm_source tags, bracketed markdown citations)
-- Model-specific writing patterns for ChatGPT, Claude, and Gemini
-- Voice inconsistency from human+AI mashups
-- Uniform statistical properties (sentence length, paragraph length, opening word diversity)
+Built-in adjustments for ESL writers, translated text, neurodivergent writers, naturally formal writers, technical writing, assignment constraints and typography (French spacing, editor curly quotes). Every adjustment is stated in the verdict.
 
 ## What It Can't Do
 
-- **True perplexity scoring** — Would need token-level log probabilities from the model API, which aren't exposed. The predictability estimation is a proxy, not the real thing.
-- **Trained classifier** — Tools like Turnitin are fine-tuned on millions of labeled human vs AI text samples. This skill uses heuristics and Claude's own judgment instead.
-- **Database comparison** — Can't compare against a corpus of previously submitted work like Turnitin does for plagiarism.
-- **Non-English text** — Calibrated for English only. Accuracy drops for other languages.
-- **Short text** — Under 100 words, detection is unreliable and the skill says so.
-- **Prove authorship** — It detects patterns associated with AI; it cannot prove who or what wrote something.
+- **Provider watermarks:** can't confirm or rule out SynthID, Claude or textGrain watermarks without the provider's key.
+- **True perplexity:** no token log-probabilities.
+- **Brand-new models:** fingerprints were last updated December 2026, and new model generations break detectors.
+- **Exact model names:** lab-level only, and weak outside OpenAI, Anthropic and Google.
+- **Short text, code, heavily humanized or summarized text:** low confidence.
+- **Proof of authorship:** it reports pattern matches, not proof.
 
 ## Installation
 
-Download the `ai-detector.skill` file and install it in Claude. The skill triggers automatically when you ask Claude to check if text is AI-generated, run AI detection, or similar phrases.
+Download [`ai-detector.skill`](ai-detector.skill) and install it in Claude, or copy the [`ai-detector/`](ai-detector) folder (with `scripts/`) into your skills folder. The skill triggers when you ask whether text is AI-written, which model wrote it, or whether it has a watermark or hidden characters.
 
 ## Usage
 
-Paste any text and ask:
-
 - "Is this AI?"
-- "Run AI detection on this"
-- "Check if this passes AI detection"
-- "AI score this"
+- "Which AI wrote this?"
+- "Check this for watermarks or hidden characters"
 - "Was this run through a humanizer?"
-- "Quick check — is this AI?"
+- "Quick check: is this AI?"
 
-The skill handles the rest.
+## Development
+
+```bash
+python3 -m pytest -q
+ruff check ai-detector tests
+```
+
+`SKILL.md` at the repo root is a copy of `ai-detector/SKILL.md`; a test keeps them identical.
 
 ## License
 
